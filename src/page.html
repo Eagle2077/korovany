@@ -1,0 +1,32 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Корованы — четыре земли</title>
+<style>/*styles*/</style></head>
+<body>
+<canvas id="world"></canvas>
+<div id="hud" hidden>
+  <div id="hurt"></div><div id="blind"></div><div id="film"></div>
+  <canvas id="compass" width="920" height="150"></canvas>
+  <div id="region"></div>
+  <div id="quest"></div>
+  <div id="radar"><canvas id="mini" width="350" height="350"></canvas><span><kbd>M</kbd> Карта</span></div>
+  <div id="labels"></div><div id="aim"></div>
+  <div id="stats"></div><div id="keys"></div><div id="toast"></div>
+  <div id="prompt"></div><div id="state"></div>
+</div>
+<main id="intro">
+  <div id="art"></div>
+  <svg id="gnum" aria-hidden="true" viewBox="0 0 1096 680" preserveAspectRatio="none">
+    <defs><clipPath id="silhouette"><path d="M430 131 431 115 460 106 617 123 628 116 628 78 670 36 727 19 791 45 843 109 896 121 918 139 1096 203 1096 300 1019 283 965 270 882 252 875 396 862 442 862 499 843 538 833 612 804 659 734 649 730 606 716 576 664 624 605 601 607 556 627 524 627 436 633 372 622 357 551 335 557 265 588 220 556 206 482 160 454 146Z"/></clipPath></defs>
+    <image id="gnum-skin" href="gnum.png" width="1096" height="680" clip-path="url(#silhouette)"/>
+  </svg>
+  <div id="shade"></div><div id="dust"></div>
+  <header><h1>КОРОВАНЫ</h1><div class="subtitle"><i></i>Выберите сторону<i></i></div></header>
+  <div id="roles"></div>
+  <div id="start"><div class="modes"><button class="primary" id="play">Начать игру</button><button id="online" class="primary">Сетевая игра</button></div><div id="resume"></div></div>
+  <div class="corner bottomLeft"><button class="simple" id="help"></button></div>
+  <div class="corner bottomRight"><button class="simple" id="sound"></button><button class="simple" id="full"></button></div>
+</main>
+<div id="veil" hidden><section id="panel"></section></div>
+<script>/*bundle*/</script>
+<!--licenses--></body></html>

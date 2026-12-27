@@ -1,0 +1,215 @@
+import {chromium} from 'playwright-core'
+import {mkdirSync,writeFileSync} from 'node:fs'
+import {pathToFileURL} from 'node:url'
+import assert from 'node:assert/strict'
+import {Game} from '../src/game.js'
+import {bearing} from '../src/lands.js'
+const dir='checks/'+new Date().toISOString().replace(/[:.]/g,'-')
+mkdirSync(dir,{recursive:true})
+console.log(dir)
+const browser=await chromium.launch({channel:process.env.BROWSER||'chrome',args:['--enable-unsafe-swiftshader','--disable-background-networking','--autoplay-policy=no-user-gesture-required']})
+const page=await browser.newPage({viewport:{width:1366,height:768},offline:true})
+const errors=[],log=[]
+// Tap the game's own Web Audio output in the disposable, offline test page.
+await page.addInitScript(()=>{
+  const connect=AudioNode.prototype.connect
+  window.samples=[]
+  AudioNode.prototype.connect=function(dest,...args){
+    if(dest===this.context.destination){
+      if(!window.monitor){
+        const recorder=window.monitor=this.context.createScriptProcessor(2048,1,1)
+        recorder.onaudioprocess=e=>{
+          const a=e.inputBuffer.getChannelData(0)
+          for(let i=0;i<a.length;i+=4)window.samples.push(a[i])
+        }
+        connect.call(recorder,dest)
+      }
+      connect.call(this,window.monitor)
+    }
+    return connect.call(this,dest,...args)
+  }
+})
+page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)})
+page.on('console',m=>{if(m.type()==='error'){errors.push(m.text());console.error(m.text())}})
+page.setDefaultTimeout(12000)
+const snap=async name=>{
+  await page.screenshot({path:dir+'/'+name+'.jpg',quality:94})
+  console.log(name);log.push(name)
+}
+const key=k=>page.keyboard.press(k)
+const frames=n=>page.evaluate(n=>new Promise(done=>{
+  function next(){if(n--<=0)done();else requestAnimationFrame(next)}next()
+}),n)
+const visible=sel=>page.locator(sel).first().waitFor({state:'visible'})
+const save=async()=>{
+  await key('F5')
+  return page.evaluate(()=>JSON.parse(localStorage.getItem('korovany.save.1')))
+}
+async function load(g){
+  await page.evaluate(data=>localStorage.setItem('korovany.save.1',data),g.save())
+  await page.reload()
+  await page.click('#resume button')
+  await visible('#quest strong')
+  await frames(2)
+}
+async function fresh(i){
+  await page.locator('.role').nth(i).click()
+  await page.click('#play')
+  await visible('#quest strong')
+  await frames(2)
+}
+const panel=()=>page.locator('#panel h2').innerText()
+try{
+  await page.goto(pathToFileURL('index.html').href)
+  await page.evaluate(()=>document.fonts.ready)
+  await snap('title')
+  await page.click('#help')
+  await snap('controls')
+  await key('Escape')
+  await fresh(0)
+  await snap('elf')
+  await key('m')
+  await visible('#map')
+  await snap('map')
+  const paused=await save()
+  await frames(3)
+  assert.equal((await save()).time,paused.time)
+  await key('m')
+  await page.keyboard.down('w')
+  await frames(5)
+  await page.keyboard.up('w')
+  await key('Space')
+  await frames(2)
+  const moved=await save()
+  assert.ok(moved.p.z<paused.p.z)
+  assert.ok(moved.p.y>0)
+  await snap('jump')
+  await page.reload()
+  await page.click('#resume button')
+  await visible('#quest strong')
+  assert.equal((await save()).p.z,moved.p.z)
+  await key('p')
+  await snap('pause')
+  await page.getByText('К выбору стороны').click()
+  await fresh(1)
+  await snap('palace')
+  await page.reload()
+  await fresh(2)
+  await snap('fort')
+  await key('q')
+  await snap('orders')
+  await key('2')
+  await frames(2)
+  assert.equal((await save()).order,1)
+  await page.reload()
+  await page.locator('.role').nth(3).click()
+  await snap('gnum-title')
+  await fresh(3)
+  await snap('gnum')
+  assert.equal((await save()).p.gnum,true)
+  await key('v')
+  await page.mouse.wheel(0,-1060)
+  await frames(4)
+  await snap('gnum-face')
+  const fight=new Game(0)
+  fight.s.cart.stop=9
+  Object.assign(fight.p,{x:-19,z:49})
+  await load(fight)
+  await snap('caravan')
+  await page.mouse.down()
+  await page.waitForFunction(()=>[...document.querySelectorAll('#labels .enemy i')].some(n=>parseFloat(n.style.width)<100))
+  await snap('fight')
+  await page.mouse.up()
+  const result=await save()
+  assert.ok(result.units.some(u=>u.side===3&&u.hp<u.max))
+  await frames(8)
+  const sample=await page.evaluate(()=>({a:window.samples.slice(-32000),rate:window.monitor.context.sampleRate/4}))
+  const peak=sample.a.reduce((prev,n)=>Math.max(prev,Math.abs(n)),0)
+  console.log('Sound',sample.rate,sample.a.length,peak)
+  assert.ok(peak>0&&peak<1)
+  const wave=Buffer.alloc(44+sample.a.length*2)
+  wave.write('RIFF',0);wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8)
+  wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22)
+  wave.writeUInt32LE(sample.rate,24);wave.writeUInt32LE(sample.rate*2,28)
+  wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(wave.length-44,40)
+  sample.a.forEach((n,i)=>wave.writeInt16LE(Math.round(n*32767),44+2*i))
+  writeFileSync(dir+'/playback.wav',wave)
+  const siege=new Game(2)
+  siege.command(1)
+  for(let i=0;i<746;i++){
+    siege.p.aim=bearing(siege.p,siege.chief)
+    siege.tick(1/60,{forward:1})
+  }
+  await load(siege)
+  assert.equal(await page.isVisible('#veil'),false)
+  assert.ok(siege.p.hp>0)
+  await snap('siege')
+  const nearDeath=new Game(1)
+  nearDeath.wound(0)
+  nearDeath.p.hp=1
+  await load(nearDeath)
+  await page.getByText('Вы погибли',{exact:true}).waitFor()
+  await snap('dead')
+  await page.getByText('Попробовать ещё раз').click()
+  await visible('#quest strong')
+  assert.equal((await save()).p.hp,150)
+  const shop=new Game(1)
+  Object.assign(shop.p,{x:46,z:-34})
+  shop.wound(1)
+  await load(shop)
+  await snap('wound')
+  await key('e')
+  assert.equal(await panel(),'Лавка лекаря')
+  await snap('shop')
+  await page.locator('.action').first().click()
+  await key('e')
+  assert.equal((await save()).p.gold,16)
+  const market=new Game(2)
+  Object.assign(market.p,{x:40,z:53})
+  await load(market)
+  await snap('market')
+  const underAttack=new Game(3)
+  Object.assign(underAttack.p,{x:2,z:43,aim:-1.29,yaw:-1.29})
+  Object.assign(underAttack.s.cart,{x:0,z:40})
+  underAttack.s.stage=1
+  underAttack.s.raids=1
+  underAttack.raid()
+  for(const u of underAttack.units.filter(u=>u.side===3)){
+    u.x=0;u.z=40+u.flank*1.85
+  }
+  await load(underAttack)
+  await snap('convoy')
+  await page.keyboard.down('j')
+  await page.waitForFunction(()=>[...document.querySelectorAll('#labels .enemy i')].some(n=>parseFloat(n.style.width)<100))
+  await snap('hammer')
+  await page.keyboard.up('j')
+  // Record discrete phases at exact simulation times, independently of GPU speed.
+  await page.clock.install()
+  await page.clock.pauseAt(new Date(Date.now()+2000))
+  const duel=new Game(3)
+  Object.assign(duel.p,{x:12,z:40,aim:-Math.PI/2,yaw:-Math.PI/2})
+  const foe=duel.spawn(2,'spy',{x:9.45,z:40.4})
+  foe.raid=true
+  duel.p.aim=bearing(duel.p,foe)
+  await page.evaluate(data=>localStorage.setItem('korovany.save.1',data),duel.save())
+  await page.reload()
+  await page.locator('#resume button').evaluate(b=>b.click())
+  await page.clock.runFor(60)
+  await key('j')
+  await page.clock.runFor(95)
+  await snap('windup')
+  await page.clock.runFor(175)
+  await snap('impact')
+  await page.clock.runFor(510)
+  await snap('aftermath')
+  assert.ok((await save()).units.find(u=>u.id===foe.id).dead>0)
+  await page.clock.resume()
+  await page.reload()
+  await page.setViewportSize({width:960,height:540})
+  await snap('small')
+  assert.deepEqual(errors,[])
+  console.log('Browser checks passed')
+}finally{
+  writeFileSync(dir+'/result.json',JSON.stringify({log,errors},null,2))
+  await browser.close()
+}
