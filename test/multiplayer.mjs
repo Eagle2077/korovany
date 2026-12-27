@@ -13,6 +13,7 @@ const pages=await Promise.all(browsers.map(b=>b.newPage({viewport:{width:1280,he
 const [a,b]=pages
 for(const p of pages){
   p.on('pageerror',err=>{errors.push(err.message);console.warn(err.message)})
+  p.on('response',r=>{if(!r.ok()&&r.status()>=400)console.warn('HTTP',r.status(),new URL(r.url()).pathname)})
   p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,180))})
   p.setDefaultTimeout(23000)
 }
@@ -43,6 +44,10 @@ try{
   await check(a,'Лесная лучница · 108')
   await snap(a,'host')
   await snap(b,'guest')
+  // Both players approach the cart. It stops if every escort falls behind.
+  await a.keyboard.down('w')
+  await check(a,'Отправиться в путь')
+  await a.keyboard.up('w')
   await b.keyboard.down('w')
   await check(b,'Отправиться в путь')
   await b.keyboard.up('w')
